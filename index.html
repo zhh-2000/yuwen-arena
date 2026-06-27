@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>语文竞技场</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #f5f0e8;
+    overflow: hidden;
+    font-family: "Microsoft YaHei", "SimSun", "STKaiti", serif;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  #gameCanvas {
+    display: block;
+    cursor: none;
+  }
+  /* UI overlay layers */
+  #ui-layer {
+    position: absolute;
+    top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 10;
+  }
+  /* Start screen */
+  #start-screen {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(245,240,232,0.96);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 100;
+    pointer-events: auto;
+    transition: opacity 0.6s;
+  }
+  #start-screen.hidden { opacity: 0; pointer-events: none; }
+  #start-screen h1 {
+    font-size: 64px;
+    color: #2c5282;
+    letter-spacing: 16px;
+    font-weight: 900;
+    text-shadow: 2px 2px 0px rgba(0,0,0,0.08);
+    margin-bottom: 8px;
+  }
+  #start-screen .subtitle {
+    font-size: 18px;
+    color: #744210;
+    margin-bottom: 40px;
+    letter-spacing: 4px;
+  }
+  .menu-btn {
+    padding: 12px 48px;
+    font-size: 20px;
+    border: 2px solid #2c5282;
+    background: transparent;
+    color: #2c5282;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.3s;
+    letter-spacing: 6px;
+    font-family: inherit;
+    margin-bottom: 16px;
+  }
+  .menu-btn:hover { background: #2c5282; color: #f5f0e8; }
+  .diff-select {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+  .diff-btn {
+    padding: 8px 20px;
+    font-size: 16px;
+    border: 1px solid #b7791f;
+    background: #fff;
+    color: #744210;
+    cursor: pointer;
+    border-radius: 4px;
+    font-family: inherit;
+    transition: all 0.2s;
+  }
+  .diff-btn.active {
+    background: #b7791f;
+    color: #fff;
+    border-color: #b7791f;
+  }
+  /* Result / Pause overlay */
+  #result-screen, #pause-screen {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(245,240,232,0.94);
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 100;
+    pointer-events: auto;
+  }
+  #result-screen.show, #pause-screen.show { display: flex; }
+  #result-screen h2 { font-size: 48px; color: #2c5282; letter-spacing: 8px; margin-bottom: 16px; }
+  .stat-line { font-size: 20px; color: #4a5568; margin: 6px 0; }
+  .big-score { font-size: 72px; color: #b7791f; font-weight: bold; }
+  /* Analysis card overlay (DOM based, above canvas) */
+  #analysis-card {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%) scale(0.9);
+    width: 520px;
+    max-width: 90vw;
+    background: #fff;
+    border: 2px solid #b7791f;
+    border-radius: 8px;
+    padding: 28px 32px;
+    z-index: 200;
+    pointer-events: auto;
+    display: none;
+    opacity: 0;
+    transition: all 0.3s;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+  }
+  #analysis-card.show {
+    display: block;
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  #analysis-card .card-title {
+    font-size: 24px;
+    font-weight: bold;
+    margin-bottom: 12px;
+    text-align: center;
+  }
+  #analysis-card .card-title.correct { color: #276749; }
+  #analysis-card .card-title.wrong { color: #c53030; }
+  #analysis-card .card-body {
+    font-size: 16px;
+    color: #2d3748;
+    line-height: 1.8;
+    margin-bottom: 16px;
+  }
+  #analysis-card .card-tip {
+    font-size: 14px;
+    color: #744210;
+    background: #fefcbf;
+    padding: 10px 14px;
+    border-radius: 6px;
+    margin-bottom: 20px;
+    border-left: 4px solid #b7791f;
+  }
+  #analysis-card .next-btn {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    font-size: 18px;
+    border: 2px solid #2c5282;
+    background: #2c5282;
+    color: #fff;
+    cursor: pointer;
+    border-radius: 4px;
+    font-family: inherit;
+    letter-spacing: 4px;
+  }
+  #analysis-card .next-btn:hover { background: #1a365d; }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<!-- Analysis Card -->
+<div id="analysis-card">
+  <div class="card-title" id="card-title"></div>
+  <div class="card-body" id="card-body"></div>
+  <div class="card-tip" id="card-tip"></div>
+  <button class="next-btn" id="next-btn">下一题</button>
+</div>
+
+<!-- Start Screen -->
+<div id="start-screen">
+  <h1>语文竞技场</h1>
+  <div class="subtitle">文昌笔在手，靶标识真知</div>
+  <div class="diff-select">
+    <button class="diff-btn active" data-diff="easy">小学</button>
+    <button class="diff-btn" data-diff="mid">初中</button>
+    <button class="diff-btn" data-diff="hard">高中</button>
+  </div>
+  <button class="menu-btn" id="start-btn">开始挑战</button>
+  <div style="font-size:14px;color:#666;margin-top:8px;">鼠标移动准星 · 点击射击 · 空格暂停</div>
+</div>
+
+<!-- Pause Screen -->
+<div id="pause-screen">
+  <h2 style="font-size:48px;color:#2c5282;letter-spacing:8px;margin-bottom:24px;">暂停</h2>
+  <button class="menu-btn" id="resume-btn">继续</button>
+  <button class="menu-btn" id="quit-btn" style="border-color:#c53030;color:#c53030;">退出</button>
+</div>
+
+<!-- Result Screen -->
+<div id="result-screen">
+  <h2>挑战结束</h2>
+  <div class="big-score" id="final-score">0</div>
+  <div class="stat-line">正确: <span id="final-correct">0</span> / <span id="final-total">0</span></div>
+  <div class="stat-line">最高连击: <span id="final-combo">0</span></div>
+  <div class="stat-line">准确率: <span id="final-rate">0%</span></div>
+  <button class="menu-btn" id="restart-btn" style="margin-top:24px;">再来一局</button>
+</div>
+
+<script>
+(function() {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  let W, H;
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ===== 游戏状态 =====
+  const STATE_START = 0, STATE_READ = 1, STATE_PLAY = 2, STATE_ANALYSIS = 3, STATE_RESULT = 4, STATE_PAUSE = 5;
+  let state = STATE_START;
+  let difficulty = 'easy';
+  let score = 0, hp = 3, combo = 0, maxCombo = 0;
+  let totalQ = 0, correctQ = 0;
+  let timer = 30, readTimer = 3;
+  let currentQ = null;
+  let qIndex = 0;
+  let qPool = [];
+
+  // ===== 准星 =====
+  let aimX = W / 2, aimY = H / 2;
+  let aimVX = 0, aimVY = 0;
+  const AIM_SMOOTH = 0.15;
+
+  // ===== 靶标 =====
+  let targets = []; // { label, x, y, w, h, shape, color, correct }
+
+  // ===== 特效 =====
+  let particles = [];
+  let texts = [];
+
+  // ===== 题库 =====
+  const QUESTIONS = {
+    easy: [
+      { q: "下列哪个是'猫'字的正确写法？", options: ["猫","锚","苗","媌"], ans: 0, explain: "'猫'是反犬旁，表示动物。'锚'是金属旁，指船锚；'苗'是草字头，指幼苗；'媌'是女字旁，古代指美女。", tip: "口诀：动物用反犬旁，猫狗狼狐都一样。" },
+      { q: "'春眠不觉晓'中'觉'的读音是？", options: ["jué","jiào","jiǎo","juě"], ans: 1, explain: "此处'觉'读 jiào，意为睡醒。整句意思是春天睡觉，不知不觉天就亮了。", tip: "'觉'读 jiào 时多与睡眠相关，如睡觉、午觉。" },
+      { q: "选择'开'的反义词", options: ["关","进","出","大"], ans: 0, explain: "'开'的反义词是'关'，这是一对常见的反义词。", tip: "常见反义词：开-关、进-出、大-小、上-下。" },
+      { q: "'床前明月光'的作者是谁？", options: ["杜甫","李白","王维","白居易"], ans: 1, explain: "这首诗是唐代诗人李白的《静夜思》，表达了游子的思乡之情。", tip: "李白被称为'诗仙'，代表作有《静夜思》《将进酒》等。" },
+      { q: "下列词语中，有错别字的是？", options: ["已经","自己","由其","尤其"], ans: 2, explain: "'由其'应为'尤其'，表示更进一步。'由'是别字。", tip: "'尤'有更加、格外的意思；'由'多表示原因或经过。" },
+      { q: "'一'字在'一心一意'中读第几声？", options: ["第一声","第二声","第四声","轻声"], ans: 2, explain: "'一心一意'中两个'一'都读第四声 yì。'一'在去声前变阳平，在非去声前变去声。", tip: "'一'的变调规律：单念或在词末读一声；在去声前读二声；在非去声前读四声。" },
+      { q: "'三人行，必有我师焉'出自？", options: ["《论语》","《孟子》","《大学》","《中庸》"], ans: 0, explain: "这句话出自《论语·述而》，是孔子说的，意思是几个人同行，其中必定有值得我学习的人。", tip: "《论语》记录孔子及其弟子言行，'论'读 lún。" },
+      { q: "选择正确的成语", options: ["再接再励","再接再厉","再接再历","再接再砺"], ans: 1, explain: "正确写法是'再接再厉'。'接'指交战，'厉'通'砺'，磨快。原指公鸡相斗，每次交锋前都要磨嘴。", tip: "'厉'本义是磨快，不要写成鼓励的'励'。" },
+    ],
+    mid: [
+      { q: "下列句子中，成语使用正确的是？", options: ["他考试得了满分，真是滥竽充数。","这幅画栩栩如生，让人叹为观止。","他做事总是前仆后继，令人敬佩。","这个问题很简单，真是登堂入室。"], ans: 1, explain: "'栩栩如生'形容画作逼真，像活的一样，使用正确。A项'滥竽充数'指没有真才实学混在行家中；C项'前仆后继'指英勇牺牲；D项'登堂入室'指学问技艺精深。", tip: "'叹为观止'指赞美所见事物好到极点。" },
+      { q: "'大漠孤烟直，长河落日圆'描绘的是哪个季节？", options: ["春天","夏天","秋天","冬天"], ans: 2, explain: "这句出自王维《使至塞上》，描绘的是塞外秋景。'大漠'、'孤烟'、'落日'等意象给人苍凉辽阔之感，符合秋天的特征。", tip: "王维被称为'诗佛'，擅长山水田园诗，苏轼评价其'诗中有画，画中有诗'。" },
+      { q: "下列句子使用了拟人修辞的是？", options: ["月亮像圆盘挂在天上。","风儿轻轻地抚摸着我的脸。","他跑得像箭一样快。","这座山像一头大象。"], ans: 1, explain: "'抚摸'是人的动作，把风当作人来写，属于拟人。A、C、D都是比喻。", tip: "拟人是把事物当作人来写，赋予人的动作、情感；比喻是用相似事物打比方。" },
+      { q: "《水浒传》的作者是？", options: ["罗贯中","施耐庵","吴承恩","曹雪芹"], ans: 1, explain: "《水浒传》作者是施耐庵（一说与罗贯中合著），描写北宋末年宋江等一百零八将聚义梁山的故事。", tip: "四大名著：施耐庵《水浒》、罗贯中《三国》、吴承恩《西游》、曹雪芹《红楼》。" },
+      { q: "下列句子没有语病的是？", options: ["通过这次活动，使我明白了团结的重要性。","我们要认真改正并找出作业中的错误。","他的写作水平明显提高了。","我断定他可能生病了。"], ans: 2, explain: "A项缺少主语，删去'通过'或'使'；B项语序不当，应先'找出'再'改正'；D项'断定'与'可能'矛盾。", tip: "病句常见类型：成分残缺、语序不当、搭配不当、前后矛盾、重复累赘。" },
+      { q: "'但愿人长久，千里共婵娟'中'婵娟'指？", options: ["美女","月亮","鲜花","时光"], ans: 1, explain: "'婵娟'本义是姿态美好的女子，这里指月亮。整句意思是希望人们平安长久，即使相隔千里也能共赏明月。", tip: "此句出自苏轼《水调歌头·明月几时有》，写于中秋，表达对亲人的思念。" },
+      { q: "'温故而知新'的下一句是？", options: ["可以为师矣","不亦说乎","学而不思则罔","思而不学则殆"], ans: 0, explain: "'温故而知新，可以为师矣'出自《论语·为政》，意思是温习旧知识能获得新理解，就可以当老师了。", tip: "'故'指旧知识，'新'指新体会。学习要善于从旧知中悟新理。" },
+      { q: "下列词语感情色彩不同的是？", options: ["处心积虑","殚精竭虑","呕心沥血","费尽心机"], ans: 2, explain: "'呕心沥血'是褒义词，形容费尽心思和精力。A、B、D虽也表费心思，但A和D是贬义词，B偏中性。严格来说题目设计A/D为贬义，B中性偏褒，C为褒义。" , tip: "'呕心沥血'常用来赞美作家、科学家的辛勤付出。" },
+    ],
+    hard: [
+      { q: "'床前明月光'中'床'在古代最可能指？", options: ["睡觉的床","井栏","坐具","窗"], ans: 1, explain: "学术界主流观点认为此处'床'指井栏（井边的围栏）。李白站在井边望月思乡，而非躺在床上。", tip: "古诗中'床'有多义：睡具、井栏、坐具（胡床）。结合'举头望明月'的动作，井栏说更合理。" },
+      { q: "下列句中'之'字用法为代词的是？", options: ["学而时习之","黄鹤楼送孟浩然之广陵","赤子之心","寡人之于国也"], ans: 0, explain: "A项'之'代指学过的知识；B项'之'是动词，到……去；C项'之'是结构助词'的'；D项'之'用于主谓之间取消句子独立性。", tip: "'之'的常见用法：代词、动词'到'、助词'的'、主谓间取独。" },
+      { q: "《红楼梦》中'粉面含春威不露，丹唇未启笑先闻'写的是？", options: ["林黛玉","薛宝钗","王熙凤","贾探春"], ans: 2, explain: "这是《红楼梦》中对王熙凤的出场描写，通过外貌与神态对比，写出她泼辣张扬、八面玲珑的性格。", tip: "王熙凤绰号'凤辣子'，是荣国府的实际管家，精明强干又狠毒泼辣。" },
+      { q: "下列诗句所用修辞与其他三项不同的是？", options: ["飞流直下三千尺","白发三千丈","桃花潭水深千尺","黄河远上白云间"], ans: 3, explain: "A、B、C都用了夸张修辞（三千尺、三千丈、深千尺）；D是写实性的景物描写，没有夸张。", tip: "李白善用夸张：'白发三千丈，缘愁似个长'、'危楼高百尺，手可摘星辰'。" },
+      { q: "'江州司马青衫湿'中'青衫'指什么？", options: ["官服颜色","便服","丧服","军服"], ans: 0, explain: "唐代官服按品级颜色不同，八、九品官穿青色。白居易时任江州司马，是从九品下的小官，穿青衫。", tip: "唐代官服：三品以上紫，五品以上绯（红），七品以上绿，九品以上青。" },
+      { q: "下列对联适合挂在书房的是？", options: ["桃李满天下","室雅何须大，花香不在多","生意兴隆通四海","春回大地万物苏"], ans: 1, explain: "'室雅何须大，花香不在多'是郑板桥的名联，表达居室不在于大小、花香不在于多少，适合书房。", tip: "郑板桥，扬州八怪之一，擅长画竹，书法自创'六分半书'。" },
+      { q: "'不以物喜，不以己悲'出自？", options: ["《醉翁亭记》","《岳阳楼记》","《小石潭记》","《桃花源记》"], ans: 1, explain: "出自范仲淹《岳阳楼记》，表达古仁人不为外物好坏和自己得失而或喜或悲的高尚情操。", tip: "范仲淹，北宋政治家、文学家，'先天下之忧而忧，后天下之乐而乐'也出自此文。" },
+      { q: "下列各句中，没有通假字的是？", options: ["学而时习之，不亦说乎","甚矣，汝之不惠","河曲智叟亡以应","吾长见笑于大方之家"], ans: 3, explain: "A项'说'通'悦'；B项'惠'通'慧'；C项'亡'通'无'；D项没有通假字。", tip: "通假字是古人写的别字或音近替代字，阅读文言文时要注意识别。" },
+    ],
+  };
+
+  // ===== 生成题目池 =====
+  function buildPool(diff) {
+    const arr = QUESTIONS[diff] || QUESTIONS.easy;
+    // 洗牌
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr.slice(0, 8);
+  }
+
+  // ===== 初始化单局 =====
+  function initGame() {
+    qPool = buildPool(difficulty);
+    qIndex = 0;
+    score = 0;
+    hp = 3;
+    combo = 0;
+    maxCombo = 0;
+    totalQ = 0;
+    correctQ = 0;
+    loadQuestion();
+  }
+
+  function loadQuestion() {
+    if (qIndex >= qPool.length || hp <= 0) {
+      endGame();
+      return;
+    }
+    currentQ = qPool[qIndex];
+    totalQ++;
+    state = STATE_READ;
+    readTimer = 3;
+    timer = 30;
+    combo = 0;
+    spawnTargets();
+  }
+
+  // ===== 靶标布局 =====
+  function spawnTargets() {
+    targets = [];
+    const opts = currentQ.options;
+    const margin = 90;
+    // A左上, B右上, C左下, D右下
+    const positions = [
+      { x: margin, y: margin },
+      { x: W - margin, y: margin },
+      { x: margin, y: H - margin },
+      { x: W - margin, y: H - margin },
+    ];
+    const shapes = ['circle', 'square', 'diamond', 'triangle'];
+    const colors = ['#319795', '#c53030', '#e2e8f0', '#1a202c']; // 青 赤 白 玄
+    const strokeColors = ['#234e52', '#742a2a', '#718096', '#000'];
+
+    for (let i = 0; i < 4; i++) {
+      targets.push({
+        label: String.fromCharCode(65 + i),
+        text: opts[i],
+        x: positions[i].x,
+        y: positions[i].y,
+        r: 52,
+        shape: shapes[i],
+        color: colors[i],
+        stroke: strokeColors[i],
+        correct: i === currentQ.ans,
+        hit: false,
+        pulse: 0,
+        shake: 0,
+        scale: 1,
+      });
+    }
+  }
+
+  // ===== 输入 =====
+  let mouseX = W / 2, mouseY = H / 2;
+  canvas.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+  });
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.touches[0].clientX - rect.left;
+    mouseY = e.touches[0].clientY - rect.top;
+  }, { passive: false });
+
+  let cooldown = 0;
+  function shoot() {
+    if (state !== STATE_PLAY) return;
+    if (cooldown > 0) return;
+    cooldown = 0.5;
+
+    // 检查命中
+    let hit = false;
+    for (let t of targets) {
+      if (pointInShape(aimX, aimY, t)) {
+        hit = true;
+        t.hit = true;
+        if (t.correct) {
+          // 正确
+          combo++;
+          if (combo > maxCombo) maxCombo = combo;
+          const addScore = 10 + (combo >= 3 ? 5 : 0);
+          score += addScore;
+          correctQ++;
+          t.scale = 1.3;
+          spawnExplosion(aimX, aimY, t.color, true);
+          spawnFloatText(aimX, aimY - 20, '+' + addScore + (combo >= 3 ? ' 连击!' : ''), '#b7791f');
+          showAnalysis(true);
+        } else {
+          // 错误
+          combo = 0;
+          score = Math.max(0, score - 5);
+          hp--;
+          t.shake = 0.4;
+          spawnExplosion(aimX, aimY, '#c53030', false);
+          spawnFloatText(aimX, aimY - 20, '-5', '#c53030');
+          showAnalysis(false);
+        }
+        break;
+      }
+    }
+    if (!hit) {
+      // 未命中任何靶标，发射金色墨迹粒子
+      spawnTrail(aimX, aimY);
+    }
+  }
+
+  canvas.addEventListener('mousedown', shoot);
+  canvas.addEventListener('touchstart', e => { e.preventDefault(); shoot(); }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (state === STATE_PLAY) {
+        state = STATE_PAUSE;
+        document.getElementById('pause-screen').classList.add('show');
+      } else if (state === STATE_PAUSE) {
+        state = STATE_PLAY;
+        document.getElementById('pause-screen').classList.remove('show');
+      }
+    }
+  });
+
+  // ===== 几何碰撞 =====
+  function pointInShape(px, py, t) {
+    const dx = px - t.x;
+    const dy = py - t.y;
+    if (t.shape === 'circle') {
+      return dx * dx + dy * dy <= t.r * t.r;
+    }
+    if (t.shape === 'square') {
+      return Math.abs(dx) <= t.r && Math.abs(dy) <= t.r;
+    }
+    if (t.shape === 'diamond') {
+      return Math.abs(dx) + Math.abs(dy) <= t.r;
+    }
+    if (t.shape === 'triangle') {
+      // 等边三角形 (0,-r), (-r*0.866, r*0.5), (r*0.866, r*0.5)
+      const y1 = -t.r, x2 = -t.r * 0.866, y2 = t.r * 0.5, x3 = t.r * 0.866, y3 = t.r * 0.5;
+      const A = 0.5 * ((-y2 + y3) * 0 + (y1 - y3) * x2 + (-y1 + y2) * x3);
+      const sign1 = (0 - dx) * (y2 - y1) - (x2 - 0) * (y1 - dy);
+      const sign2 = (0 - dx) * (y3 - y2) - (x3 - x2) * (y2 - dy);
+      const sign3 = (0 - dx) * (y1 - y3) - (0 - x3) * (y3 - dy);
+      const d = (dy - y1) * (x3 - 0) - (dx - 0) * (y3 - y1);
+      const has_neg = (sign1 < 0) || (sign2 < 0) || (sign3 < 0);
+      const has_pos = (sign1 > 0) || (sign2 > 0) || (sign3 > 0);
+      return !(has_neg && has_pos);
+    }
+    return false;
+  }
+
+  // ===== 特效系统 =====
+  function spawnExplosion(x, y, color, isCorrect) {
+    const count = isCorrect ? 24 : 12;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 60 + Math.random() * 120;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.8 + Math.random() * 0.4,
+        r: 2 + Math.random() * 4,
+        color,
+        type: 'shard'
+      });
+    }
+    // 文字碎片
+    if (isCorrect) {
+      const chars = ['梅','兰','竹','菊','文','墨','金','才'];
+      for (let i = 0; i < 6; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 40 + Math.random() * 60;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          life: 1.2,
+          r: 0,
+          color: '#b7791f',
+          type: 'char',
+          char: chars[Math.floor(Math.random() * chars.length)]
+        });
+      }
+    }
+  }
+
+  function spawnTrail(x, y) {
+    for (let i = 0; i < 8; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 30 + Math.random() * 50;
+      particles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        life: 0.4,
+        r: 1.5 + Math.random() * 2,
+        color: '#d69e2e',
+        type: 'ink'
+      });
+    }
+  }
+
+  function spawnFloatText(x, y, text, color) {
+    texts.push({ x, y, text, color, life: 1.0, vy: -40 });
+  }
+
+  // ===== 解析卡片 =====
+  function showAnalysis(isCorrect) {
+    state = STATE_ANALYSIS;
+    const card = document.getElementById('analysis-card');
+    const title = document.getElementById('card-title');
+    const body = document.getElementById('card-body');
+    const tip = document.getElementById('card-tip');
+
+    if (isCorrect) {
+      title.textContent = '✓ 命中要害！';
+      title.className = 'card-title correct';
+    } else {
+      title.textContent = '✗ 偏离靶心！';
+      title.className = 'card-title wrong';
+    }
+    body.innerHTML = `<strong>题目：</strong>${currentQ.q}<br><br><strong>答案：</strong>${currentQ.options[currentQ.ans]}<br><br><strong>解析：</strong>${currentQ.explain}`;
+    tip.textContent = '💡 记忆点：' + currentQ.tip;
+
+    card.classList.add('show');
+    canvas.style.cursor = 'default';
+  }
+
+  document.getElementById('next-btn').addEventListener('click', () => {
+    document.getElementById('analysis-card').classList.remove('show');
+    canvas.style.cursor = 'none';
+    qIndex++;
+    loadQuestion();
+  });
+
+  // ===== 结算 =====
+  function endGame() {
+    state = STATE_RESULT;
+    document.getElementById('result-screen').classList.add('show');
+    document.getElementById('final-score').textContent = score;
+    document.getElementById('final-correct').textContent = correctQ;
+    document.getElementById('final-total').textContent = totalQ;
+    document.getElementById('final-combo').textContent = maxCombo;
+    const rate = totalQ > 0 ? Math.round((correctQ / totalQ) * 100) : 0;
+    document.getElementById('final-rate').textContent = rate + '%';
+    canvas.style.cursor = 'default';
+  }
+
+  // ===== UI绑定 =====
+  document.querySelectorAll('.diff-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      difficulty = btn.dataset.diff;
+    });
+  });
+
+  document.getElementById('start-btn').addEventListener('click', () => {
+    document.getElementById('start-screen').classList.add('hidden');
+    initGame();
+  });
+
+  document.getElementById('restart-btn').addEventListener('click', () => {
+    document.getElementById('result-screen').classList.remove('show');
+    initGame();
+  });
+
+  document.getElementById('resume-btn').addEventListener('click', () => {
+    document.getElementById('pause-screen').classList.remove('show');
+    state = STATE_PLAY;
+  });
+
+  document.getElementById('quit-btn').addEventListener('click', () => {
+    document.getElementById('pause-screen').classList.remove('show');
+    document.getElementById('start-screen').classList.remove('hidden');
+    state = STATE_START;
+  });
+
+  // ===== 绘制函数 =====
+  function drawBackground() {
+    ctx.fillStyle = '#f5f0e8';
+    ctx.fillRect(0, 0, W, H);
+    // 淡宣纸纹理
+    ctx.globalAlpha = 0.03;
+    ctx.fillStyle = '#2c5282';
+    for (let i = 0; i < 6; i++) {
+      const bx = (Math.sin(i * 2.7 + 1) * 0.5 + 0.5) * W;
+      const by = (Math.cos(i * 1.9 + 2) * 0.5 + 0.5) * H;
+      ctx.beginPath();
+      ctx.arc(bx, by, 100 + i * 25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawScroll() {
+    if (!currentQ) return;
+    const cx = W / 2;
+    const cy = H / 2 - 20;
+    const sw = Math.min(600, W * 0.75);
+    const sh = 140;
+
+    // 卷轴底色
+    ctx.save();
+    ctx.fillStyle = '#fffdf5';
+    ctx.shadowColor = 'rgba(0,0,0,0.12)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 6;
+    ctx.fillRect(cx - sw / 2, cy - sh / 2, sw, sh);
+    ctx.shadowColor = 'transparent';
+
+    // 卷轴边框
+    ctx.strokeStyle = '#b7791f';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx - sw / 2, cy - sh / 2, sw, sh);
+
+    // 题目文字
+    ctx.fillStyle = '#1a202c';
+    ctx.font = 'bold 20px "Microsoft YaHei", "SimSun", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    wrapText(ctx, currentQ.q, cx, cy, sw - 40, 30);
+    ctx.restore();
+  }
+
+  function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+    const words = text.split('');
+    let line = '';
+    let testLine = '';
+    let lineArray = [];
+    for (let n = 0; n < words.length; n++) {
+      testLine = line + words[n];
+      const metrics = ctx.measureText(testLine);
+      if (metrics.width > maxWidth && n > 0) {
+        lineArray.push(line);
+        line = words[n];
+      } else {
+        line = testLine;
+      }
+    }
+    lineArray.push(line);
+    const startY = y - ((lineArray.length - 1) * lineHeight) / 2;
+    for (let k = 0; k < lineArray.length; k++) {
+      ctx.fillText(lineArray[k], x, startY + k * lineHeight);
+    }
+  }
+
+  function drawTarget(t) {
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    let s = t.scale;
+    if (t.shake > 0) {
+      ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+    }
+    ctx.scale(s, s);
+
+    const r = t.r;
+
+    // 外圈晕染
+    ctx.globalAlpha = 0.2;
+    const grad = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r * 1.3);
+    grad.addColorStop(0, t.color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // 形状绘制
+    ctx.fillStyle = t.color;
+    ctx.strokeStyle = t.stroke;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    if (t.shape === 'circle') {
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+    } else if (t.shape === 'square') {
+      ctx.rect(-r, -r, r * 2, r * 2);
+    } else if (t.shape === 'diamond') {
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r, 0);
+      ctx.closePath();
+    } else if (t.shape === 'triangle') {
+      ctx.moveTo(0, -r);
+      ctx.lineTo(-r * 0.866, r * 0.5);
+      ctx.lineTo(r * 0.866, r * 0.5);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    // 花纹装饰（简化为线条）
+    ctx.globalAlpha = 0.35;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (t.shape === 'circle') {
+      // 竹纹
+      for (let i = -2; i <= 2; i++) {
+        ctx.moveTo(i * 8, -r + 8);
+        ctx.lineTo(i * 8, r - 8);
+      }
+    } else if (t.shape === 'square') {
+      // 梅纹
+      ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
+    } else if (t.shape === 'diamond') {
+      // 兰纹
+      ctx.moveTo(0, -r + 10);
+      ctx.quadraticCurveTo(r - 10, 0, 0, r - 10);
+      ctx.quadraticCurveTo(-r + 10, 0, 0, -r + 10);
+    } else if (t.shape === 'triangle') {
+      // 菊纹
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6;
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6);
+      }
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // 字母
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t.label, 0, -6);
+
+    // 选项文字
+    ctx.font = '12px "Microsoft YaHei", sans-serif';
+    ctx.fillText(t.text, 0, 14);
+
+    ctx.restore();
+  }
+
+  function drawAim() {
+    const x = aimX, y = aimY;
+    ctx.save();
+    ctx.strokeStyle = '#2c5282';
+    ctx.lineWidth = 2;
+
+    // 外圆
+    ctx.beginPath();
+    ctx.arc(x, y, 18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 十字
+    ctx.beginPath();
+    ctx.moveTo(x - 24, y);
+    ctx.lineTo(x + 24, y);
+    ctx.moveTo(x, y - 24);
+    ctx.lineTo(x, y + 24);
+    ctx.stroke();
+
+    // 中心点
+    ctx.fillStyle = '#c53030';
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawHUD() {
+    ctx.save();
+    // 分数
+    ctx.fillStyle = '#2c5282';
+    ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('得分: ' + score, 20, 36);
+
+    // 连击
+    if (combo >= 2) {
+      ctx.fillStyle = '#b7791f';
+      ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
+      ctx.fillText('连击 x' + combo, 20, 60);
+    }
+
+    // 倒计时
+    ctx.textAlign = 'center';
+    ctx.fillStyle = timer <= 5 ? '#c53030' : '#2c5282';
+    ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
+    ctx.fillText(Math.ceil(timer) + 's', W / 2, 36);
+
+    // 血量（心形简化用圆点）
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#c53030';
+    ctx.font = '22px "Microsoft YaHei", sans-serif';
+    let hearts = '';
+    for (let i = 0; i < hp; i++) hearts += '♥ ';
+    ctx.fillText(hearts, W - 20, 36);
+
+    // 题号
+    ctx.fillStyle = '#718096';
+    ctx.font = '16px "Microsoft YaHei", sans-serif';
+    ctx.fillText(`第 ${qIndex + 1}/${qPool.length} 题`, W - 20, 60);
+
+    ctx.restore();
+  }
+
+  function drawReadMask() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#f5f0e8';
+    ctx.font = 'bold 28px "Microsoft YaHei", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('阅读题目中... ' + Math.ceil(readTimer) + 's', W / 2, H / 2);
+    ctx.restore();
+  }
+
+  // ===== 主循环 =====
+  let lastTime = 0;
+  function loop(timestamp) {
+    requestAnimationFrame(loop);
+    if (!lastTime) lastTime = timestamp;
+    let dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+    if (dt > 0.1) dt = 0.1;
+
+    // 更新准星
+    aimX += (mouseX - aimX) * AIM_SMOOTH;
+    aimY += (mouseY - aimY) * AIM_SMOOTH;
+
+    if (state === STATE_PLAY) {
+      timer -= dt;
+      cooldown -= dt;
+      if (timer <= 0) {
+        // 超时
+        combo = 0;
+        hp--;
+        spawnFloatText(W / 2, H / 2, '超时!', '#c53030');
+        showAnalysis(false);
+      }
+    } else if (state === STATE_READ) {
+      readTimer -= dt;
+      if (readTimer <= 0) {
+        state = STATE_PLAY;
+        canvas.style.cursor = 'none';
+      }
+    }
+
+    // 更新特效
+    particles.forEach(p => {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.type === 'shard') { p.vx *= 0.96; p.vy *= 0.96; }
+      if (p.type === 'ink') { p.vx *= 0.9; p.vy *= 0.9; }
+      if (p.type === 'char') { p.vy += 20 * dt; }
+    });
+    particles = particles.filter(p => p.life > 0);
+
+    texts.forEach(t => {
+      t.y += t.vy * dt;
+      t.life -= dt;
+    });
+    texts = texts.filter(t => t.life > 0);
+
+    // 更新靶标动画
+    targets.forEach(t => {
+      t.pulse += dt * 3;
+      if (t.shake > 0) t.shake -= dt;
+      if (t.scale > 1) t.scale -= dt * 1.5;
+      if (t.scale < 1) t.scale = 1;
+    });
+
+    // 绘制
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+
+    targets.forEach(t => drawTarget(t));
+
+    if (currentQ) drawScroll();
+
+    // 粒子
+    particles.forEach(p => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      if (p.type === 'char') {
+        ctx.fillStyle = p.color;
+        ctx.font = 'bold 18px "Microsoft YaHei", serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.char, p.x, p.y);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+
+    // 飘字
+    texts.forEach(t => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, t.life);
+      ctx.fillStyle = t.color;
+      ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.text, t.x, t.y);
+      ctx.restore();
+    });
+
+    if (state === STATE_PLAY || state === STATE_ANALYSIS) {
+      drawHUD();
+    }
+    if (state === STATE_READ) {
+      drawReadMask();
+    }
+
+    if (state === STATE_PLAY || state === STATE_READ) {
+      drawAim();
+    }
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
